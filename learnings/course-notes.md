@@ -100,3 +100,109 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 - **OpenAI `429 RateLimitError` (No credits remaining)**: Add billing credits on OpenAI, or switch `model=` to another installed provider such as Groq (`"groq:openai/gpt-oss-120b"`) or Google Gemini (`"google_genai:gemini-2.5-flash"`).
 - **Groq `404 model_not_found`**: Verify the exact model ID available on your Groq account (e.g., `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`).
 - **Git hygiene**: Added `.gitignore` to exclude `.env`, `.venv/`, `__pycache__/`, and `.ipynb_checkpoints/`.
+
+---
+
+## 2026-12-03 — Session Learnings
+
+### 1. Model Integrations (`2-model_integration.ipynb`)
+- **Loading API keys** for multiple providers from `.env`:
+  ```python
+  import os
+  from dotenv import load_dotenv
+
+  load_dotenv()
+
+  os.environ["OPENAI_API_KEY"] = os.getenv("OPENAI_API_KEY")
+  os.environ["GROQ_API_KEY"] = os.getenv("GROQ_API_KEY")
+  os.environ["GOOGLE_API_KEY"] = os.getenv("GOOGLE_API_KEY")
+  ```
+- **Unified initialization (`init_chat_model`)** — use `provider:model` prefix (e.g., `google_genai:`); without a prefix it defaults to OpenAI:
+  ```python
+  from langchain.chat_models import init_chat_model
+
+  model1 = init_chat_model("gpt-4.1")
+  model2 = init_chat_model("google_genai:gemini-3.5-flash-lite")
+
+  response = model2.invoke("Hi How are you ?")
+  response.content[0]["text"]
+  ```
+- **Provider-specific classes** (`ChatOpenAI`, `ChatGoogleGenerativeAI`, `ChatGroq`):
+  ```python
+  from langchain_google_genai import ChatGoogleGenerativeAI
+  model = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
+
+  from langchain_groq import ChatGroq
+  model = ChatGroq(model="openai/gpt-oss-20b")
+  ```
+  *(Note: `gemini-2.5-flash-lite` is deprecated for new users—use `gemini-3.5-flash-lite`. `ChatOpenAI` only calls OpenAI.)*
+
+### 2. Streaming (`.stream()`)
+- Streams `AIMessageChunk` objects in real time so you can process each chunk as it arrives:
+  ```python
+  user_prompt = "Generate me a 25 Word Content for Spider Man"
+
+  for chunk in model.stream(user_prompt):
+      print(chunk.text, end="!", flush=True)
+  ```
+
+### 3. Batching & Shared System Prompt (`.batch()`)
+- Use `ChatPromptTemplate` to define a single system prompt once, pipe it to the model (`system_prompt | model`), and run multiple inputs concurrently with `max_concurrency` and `max_tokens`:
+  ```python
+  from langchain_core.prompts import ChatPromptTemplate
+
+  system_prompt = ChatPromptTemplate.from_messages([
+      ("system", "Give a concise 2-sentence Details Only."),
+      ("human", "{input}"),
+  ])
+
+  chain_model = system_prompt | model
+
+  user_prompt = [
+      "Toby Macgure I need info",
+      "Andrew garfield's age when he did Spider man",
+      "Tom Holand's Latest spider man Movie is ??",
+  ]
+
+  responses = chain_model.batch(
+      [{"input": q} for q in user_prompt],
+      config={"max_concurrency": 3},
+      max_tokens=150,
+  )
+  for res in responses:
+      print(res.text)
+      print("\n")
+  ```
+
+### 4. Tools (`3-tools_creation.ipynb`)
+- **Tool anatomy:** A pairing of a **Schema** (name, description, JSON schema arguments from type hints) and an **Executable Function** (`def` sync vs `async def` coroutine).
+- **Binding tools to a model (`bind_tools`):**
+  ```python
+  from langchain.tools import tool
+
+  @tool
+  def get_weather(location: str):
+      """This will Return the Weather of the Given Location"""
+      return f"Sunny in {location}"
+
+  model_with_tools = model.bind_tools([get_weather])
+  model_with_tools.invoke("Whats the weather in Prauge")
+  ```
+- **Important:** `model_with_tools.invoke(...)` only **requests** the tool call (`response.tool_calls`); it does **not** execute `get_weather`. Use `create_agent(model=..., tools=[get_weather])` for automatic execution, or call `get_weather.invoke(response.tool_calls[0]["args"])` manually.
+- **Manual tool-calling loop** (Generate Tool Calls → Execute Tools → Final Response):
+  ```python
+  # 1. Generate Tool Calls
+  messages = [{"role": "user", "content": "Whats the weather in Prauge"}]
+  gen_msg = model_with_tools.invoke(messages)
+  messages.append(gen_msg)
+
+  # 2. Execute Tools to Collect Results
+  for tool_call in gen_msg.tool_calls:
+      result = get_weather.invoke(tool_call)
+      messages.append(result)
+
+  # 3. Send Tool Results Back for Final Answer
+  final_response = model_with_tools.invoke(messages)
+  final_response.text
+  ```
+  - `get_weather.invoke(tool_call)` returns a `ToolMessage` (matching `tool_call["id"]`) so the model knows which tool call each result belongs to when generating `final_response`.
