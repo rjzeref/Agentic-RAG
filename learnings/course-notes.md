@@ -15,8 +15,8 @@ A structured reference log of concepts, setup commands, documentation, and resou
 
 ## Course Documentation & References
 
-| Resource | Link |
-| --- | --- |
+| Resource                     | Link                                      |
+| ---------------------------- | ----------------------------------------- |
 | **LangChain Build Overview** | https://docs.langchain.com/build-overview |
 
 ---
@@ -42,11 +42,11 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 
 > **Note:** Store these keys in your `.env` file and avoid committing `.env` to version control.
 
-| Provider | Key Name | API Key | Dashboard Link |
-| --- | --- | --- | --- |
-| **Google API** | `langchain` | `AQ.Ab8RN6I6cO1fr8r-p4R0RThk0Ebr4G4r4xnKg3yFHjtK9EfjUg` | https://aistudio.google.com/api-keys |
-| **Groq API** | `groq` | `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` | https://console.groq.com/keys |
-| **OpenAI API** | `openai` | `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` | https://platform.openai.com/api-keys |
+| Provider       | Key Name    | API Key                                                                                                                                                                | Dashboard Link                       |
+| -------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| **Google API** | `langchain` | `AQ.Ab8RN6I6cO1fr8r-p4R0RThk0Ebr4G4r4xnKg3yFHjtK9EfjUg`                                                                                                                | https://aistudio.google.com/api-keys |
+| **Groq API**   | `groq`      | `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`                                                                                                             | https://console.groq.com/keys        |
+| **OpenAI API** | `openai`    | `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` | https://platform.openai.com/api-keys |
 
 ---
 
@@ -54,10 +54,12 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 
 ### 1. Jupyter Kernel Setup for `uv` `.venv`
 - Install `ipykernel` inside the project environment (package name is `ipykernel`, not `ipykernel_launcher`):
+
   ```powershell
   uv add ipykernel
   ```
 - Register `.venv` as a named Jupyter kernel so it appears under **Jupyter Kernel...** in VS Code / IDE:
+
   ```powershell
   .venv\Scripts\python.exe -m ipykernel install --user --name=agentic-rag --display-name="Agentic-RAG (.venv)"
   ```
@@ -65,6 +67,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 ### 2. Environment Variables & `load_dotenv()`
 - You can name variables anything you want in `.env` **if** you pass them explicitly in code (`api_key=os.getenv("MY_KEY")`).
 - When omitting `api_key` in `create_agent(...)`, the underlying SDK automatically looks for standard names in `os.environ` (e.g., `OPENAI_API_KEY`, `GROQ_API_KEY`, `GOOGLE_API_KEY`):
+
   ```python
   import os
   from dotenv import load_dotenv
@@ -75,6 +78,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 
 ### 3. Creating & Invoking a LangChain Agent
 - Basic agent setup and invocation in `1-langchain_intro.ipynb`:
+
   ```python
   from langchain.agents import create_agent
 
@@ -107,6 +111,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 
 ### 1. Model Integrations (`2-model_integration.ipynb`)
 - **Loading API keys** for multiple providers from `.env`:
+
   ```python
   import os
   from dotenv import load_dotenv
@@ -118,6 +123,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
   os.environ["GOOGLE_API_KEY"] = os.getenv("GOOGLE_API_KEY")
   ```
 - **Unified initialization (`init_chat_model`)** — use `provider:model` prefix (e.g., `google_genai:`); without a prefix it defaults to OpenAI:
+
   ```python
   from langchain.chat_models import init_chat_model
 
@@ -128,6 +134,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
   response.content[0]["text"]
   ```
 - **Provider-specific classes** (`ChatOpenAI`, `ChatGoogleGenerativeAI`, `ChatGroq`):
+
   ```python
   from langchain_google_genai import ChatGoogleGenerativeAI
   model = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
@@ -137,8 +144,42 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
   ```
   *(Note: `gemini-2.5-flash-lite` is deprecated for new users—use `gemini-3.5-flash-lite`. `ChatOpenAI` only calls OpenAI.)*
 
+- **Inspecting model capabilities (`model.profile`):** Check supported inputs/outputs, token limits, tool calling, structured output, and reasoning support:
+
+  ```python
+  model.profile
+  {
+       'name': 'Gemini 3.5 Flash Lite',
+       'release_date': '2026-07-21',
+       'last_updated': '2026-07-21',
+       'open_weights': False,
+       'max_input_tokens': 1048576,
+       'max_output_tokens': 65536,
+       'text_inputs': True,
+       'image_inputs': True,
+       'audio_inputs': True,
+       'pdf_inputs': True,
+       'video_inputs': True,
+       'text_outputs': True,
+       'image_outputs': False,
+       'audio_outputs': False,
+       'video_outputs': False,
+       'reasoning_output': True,
+       'tool_calling': True,
+       'structured_output': True,
+       'attachment': True,
+       'temperature': True,
+       'image_url_inputs': True,
+       'image_tool_message': True,
+       'tool_choice': True,
+       'reasoning_effort_levels': ['minimal', 'low', 'medium', 'high'],
+       'reasoning_effort_default': 'minimal',
+  }
+  ```
+
 ### 2. Streaming (`.stream()`)
 - Streams `AIMessageChunk` objects in real time so you can process each chunk as it arrives:
+
   ```python
   user_prompt = "Generate me a 25 Word Content for Spider Man"
 
@@ -148,6 +189,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 
 ### 3. Batching & Shared System Prompt (`.batch()`)
 - Use `ChatPromptTemplate` to define a single system prompt once, pipe it to the model (`system_prompt | model`), and run multiple inputs concurrently with `max_concurrency` and `max_tokens`:
+
   ```python
   from langchain_core.prompts import ChatPromptTemplate
 
@@ -177,6 +219,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 ### 4. Tools (`3-tools_creation.ipynb`)
 - **Tool anatomy:** A pairing of a **Schema** (name, description, JSON schema arguments from type hints) and an **Executable Function** (`def` sync vs `async def` coroutine).
 - **Binding tools to a model (`bind_tools`):**
+
   ```python
   from langchain.tools import tool
 
@@ -190,6 +233,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
   ```
 - **Important:** `model_with_tools.invoke(...)` only **requests** the tool call (`response.tool_calls`); it does **not** execute `get_weather`. Use `create_agent(model=..., tools=[get_weather])` for automatic execution, or call `get_weather.invoke(response.tool_calls[0]["args"])` manually.
 - **Manual tool-calling loop** (Generate Tool Calls → Execute Tools → Final Response):
+
   ```python
   # 1. Generate Tool Calls
   messages = [{"role": "user", "content": "Whats the weather in Prauge"}]
@@ -206,3 +250,158 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
   final_response.text
   ```
   - `get_weather.invoke(tool_call)` returns a `ToolMessage` (matching `tool_call["id"]`) so the model knows which tool call each result belongs to when generating `final_response`.
+
+---
+
+## 2026-12-05 — Session Learnings
+
+### 1. Messages (`4-messages.ipynb`)
+- **What they are:** Messages are the fundamental unit of context for models in LangChain, representing both inputs and outputs. Every message contains **role**, **content**, and **metadata**.
+- **Standard Message Types:** `SystemMessage` (`system`), `HumanMessage` (`user`), `AIMessage` (`assistant`), and `ToolMessage` (`tool`).
+- **Text Prompt vs. Message Prompt:**
+  - **Text Prompt:** A plain string (`model.invoke("...")`)—LangChain wraps it as a single `HumanMessage`.
+  - **Message Prompt:** A list of messages for system instructions, multi-turn history, or tool results:
+
+    ```python
+    from langchain.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
+
+    messages = [
+        SystemMessage("You are a helpful weather assistant."),
+        HumanMessage("What's the weather in Prague?"),
+        AIMessage(
+            content="",
+            tool_calls=[{"name": "get_weather", "args": {"location": "Prague"}, "id": "call_1"}],
+        ),
+        ToolMessage(content="Sunny in Prague", tool_call_id="call_1"),
+    ]
+    response = model.invoke(messages)
+    ```
+  - `ToolMessage` must follow an `AIMessage` with `tool_calls`, and its `tool_call_id` must match the `id` in `tool_calls`.
+
+### 2. Structured Output (`5-structured_output.ipynb`)
+- **Schema definition & binding** using Pydantic `BaseModel` and `with_structured_output`:
+
+  ```python
+  from pydantic import BaseModel, Field
+
+  class Movie(BaseModel):
+      title: str = Field(description="Title of the Movie")
+      year: int = Field(description="Release year")
+      rating: float = Field(description="IMDb-style rating out of 10")
+
+  model_with_structure = model.with_structured_output(Movie, method="json_mode")
+  model_with_structure.invoke("Give me info about Spider-Man: Brand New Day in JSON with keys: title, year, rating")
+  ```
+- **Important Gotchas & Error Outputs:**
+  1. **Groq `400 tool_use_failed`:** Default `with_structured_output(Movie)` uses `tool_choice="required"`. Some Groq models (e.g., `openai/gpt-oss-20b`) may output plain Markdown instead of calling the tool. Fix by using `method="json_mode"` or switching to Gemini (`ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")`).
+  2. **Groq `json_mode` requires `"json"` in the prompt:** Otherwise Groq returns `400: 'messages' must contain the word 'json' in some form`.
+  3. **`OutputParserException` with `json_mode`:** `json_mode` only guarantees *valid JSON*, not your exact Pydantic field names—explicitly list the required keys (`title, year, rating`) in the prompt, or use Gemini which enforces the Pydantic schema natively.
+- **Using Google Gemini (Recommended for Native Schema Enforcement):**
+  Unlike Groq's `json_mode`, `ChatGoogleGenerativeAI` natively enforces your exact Pydantic schema (`Movie`) out of the box—no `method="json_mode"`, no `"json"` keyword needed in the prompt, and no missing-field `OutputParserException`:
+
+  ```python
+  from langchain_google_genai import ChatGoogleGenerativeAI
+  from pydantic import BaseModel, Field
+
+  class Movie(BaseModel):
+      title: str = Field(description="Title of the Movie")
+      year: int = Field(description="Release year")
+      rating: float = Field(description="IMDb-style rating out of 10")
+
+  gemini_model = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
+  structured_gemini = gemini_model.with_structured_output(Movie)
+  structured_gemini.invoke("Spider Man Brand New Day re-release")
+  ```
+- **Combining `create_agent` + Web Search + Nested JSON Schema (`5-structured_output.ipynb`):**
+  - **Why:** Without live search and `"null"` types, models hallucinate missing/recent facts (e.g., guessing `2023`/`2024` instead of `07/05/2026`). Pairing `create_agent(..., response_format=json_schema)` with a web search tool grounds the output in real data and returns `None` (`null`) for unverified fields.
+  - **Key JSON Schema & `ddgs` gotchas:**
+    - JSON Schema has no `"date"` type—use `"type": ["string", "null"]` with a format description.
+    - Every key in `"required"` must exist in `"properties"`.
+    - Wrap `DuckDuckGoSearchAPIWrapper(backend="bing", max_results=3)` in a `@tool` with `try/except` so empty/rate-limited queries don't crash the agent.
+
+
+  ```python
+  from langchain.agents import create_agent
+  from langchain.tools import tool
+  from langchain_community.utilities import DuckDuckGoSearchAPIWrapper
+
+  wrapper = DuckDuckGoSearchAPIWrapper(backend="bing", max_results=3)
+
+  json_schema = {
+      "title": "Movie",
+      "description": "Details about a movie",
+      "type": "object",
+      "properties": {
+          "title": {"type": "string", "description": "Title of the movie"},
+          "date": {
+              "type": ["string", "null"],
+              "description": "Release date in day/month/year format, or null if not found",
+          },
+          "rating": {
+              "type": ["number", "null"],
+              "description": "IMDb-style rating out of 10, or null if not found",
+          },
+          "genre": {
+              "type": ["string", "null"],
+              "description": "Movie genre(s), or null if not found",
+          },
+          "budget": {
+              "type": ["string", "null"],
+              "description": "Production budget estimate in Rupees, or null if not found",
+          },
+          "cast": {
+              "type": ["array", "null"],
+              "description": "List of cast members and their characters",
+              "items": {
+                  "type": "object",
+                  "properties": {
+                      "actor": {"type": "string", "description": "Actor / cast member name"},
+                      "character": {"type": "string", "description": "Character name played"},
+                  },
+                  "required": ["actor", "character"],
+              },
+          },
+      },
+      "required": ["title", "date", "rating", "genre", "budget", "cast"],
+  }
+
+  @tool
+  def web_search(query: str) -> str:
+      """Search the web for up-to-date information."""
+      try:
+          return wrapper.run(query)
+      except Exception as e:
+          return f"Search failed: {e}"
+
+  agent = create_agent(
+      model="google_genai:gemini-3.5-flash-lite",
+      tools=[web_search],
+      system_prompt=(
+          "Do at most 1 web search, then answer using the Movie schema. "
+          "And Bring me the Exact Data, if you didn't get it say - 'null'"
+      ),
+      response_format=json_schema,
+  )
+
+  result = agent.invoke(
+      {"messages": [{"role": "user", "content": "Could you plese give info on Krishnavataram Part 1: The Heart (Hridayam)"}]}
+  )
+  result["structured_response"]
+  ```
+  - **Verified Output:**
+
+    ```python
+    {
+        'title': 'Krishnavataram Part 1: The Heart (Hridayam)',
+        'date': '07/05/2026',
+        'rating': None,
+        'genre': 'Devotional / Epic',
+        'budget': None,
+        'cast': [
+            {'actor': 'Siddharth Gupta', 'character': 'Krishna'},
+            {'actor': 'Sushmitha Bhat', 'character': 'Radha'},
+            {'actor': 'Sanskruti Jayana', 'character': 'Satyabhama'},
+            {'actor': 'Nivaashiyni Krishnan', 'character': 'Rukmini'},
+        ],
+    }
+    ```
