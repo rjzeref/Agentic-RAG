@@ -15,6 +15,19 @@ A structured reference log of concepts, setup commands, documentation, and resou
 
 ## Course Documentation & References
 
+### Architecture Overview
+
+```mermaid
+flowchart LR
+    U["User Prompt"] --> MW1["Middleware\n(Before / Summarization)"]
+    MW1 --> M["LLM\n(Gemini / Groq / OpenAI)"]
+    M -->|"Tool Call?"| T["Tools\n(Web Search / Custom @tool)"]
+    T -->|"ToolMessage"| M
+    M -->|"Final Output"| SO["Structured Output\n(Pydantic / JSON Schema)"]
+    SO --> MW2["Middleware\n(After / Checkpointer)"]
+    MW2 --> R["Response"]
+```
+
 | Resource                     | Link                                      |
 | ---------------------------- | ----------------------------------------- |
 | **LangChain Build Overview** | https://docs.langchain.com/build-overview |
@@ -234,6 +247,15 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
 - **Important:** `model_with_tools.invoke(...)` only **requests** the tool call (`response.tool_calls`); it does **not** execute `get_weather`. Use `create_agent(model=..., tools=[get_weather])` for automatic execution, or call `get_weather.invoke(response.tool_calls[0]["args"])` manually.
 - **Manual tool-calling loop** (Generate Tool Calls → Execute Tools → Final Response):
 
+  ```mermaid
+  flowchart LR
+      M1["messages\n(HumanMessage)"] -->|"1. invoke()"| LLM1["model_with_tools"]
+      LLM1 -->|"2. tool_calls"| T["get_weather.invoke(tool_call)"]
+      T -->|"3. ToolMessage"| M2["messages\n(+ AIMessage + ToolMessage)"]
+      M2 -->|"4. invoke()"| LLM2["model_with_tools"]
+      LLM2 --> R["final_response.text"]
+  ```
+
   ```python
   # 1. Generate Tool Calls
   messages = [{"role": "user", "content": "Whats the weather in Prauge"}]
@@ -314,6 +336,15 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
   ```
 - **Combining `create_agent` + Web Search + Nested JSON Schema (`5-structured_output.ipynb`):**
   - **Why:** Without live search and `"null"` types, models hallucinate missing/recent facts (e.g., guessing `2023`/`2024` instead of `07/05/2026`). Pairing `create_agent(..., response_format=json_schema)` with a web search tool grounds the output in real data and returns `None` (`null`) for unverified fields.
+
+  ```mermaid
+  flowchart LR
+      U["User Query"] --> A["create_agent\n(Gemini 3.5 Flash Lite)"]
+      A -->|"1. Search"| W["web_search\n(DuckDuckGo / Bing)"]
+      W -->|"2. Live Results"| A
+      A -->|"3. Validate"| S["JSON Schema\n(allows null)"]
+      S --> O["structured_response\n(Verified + None for missing)"]
+  ```
   - **Key JSON Schema & `ddgs` gotchas:**
     - JSON Schema has no `"date"` type—use `"type": ["string", "null"]` with a format description.
     - Every key in `"required"` must exist in `"properties"`.
@@ -526,4 +557,21 @@ agent = create_agent(
       HumanMessage(content="How do we correctly Remove Splinter from hand In Detail "),
       AIMessage(content=[{"type": "text", "text": "Removing a splinter safely...", ...}]),
   ]
+  ```
+
+- **Summarization Middleware Flow:**
+
+  ```mermaid
+  sequenceDiagram
+      participant U as User (thread_id)
+      participant S as SummarizationMiddleware
+      participant C as InMemorySaver
+      participant M as LLM
+
+      U->>C: Load thread history
+      C-->>S: Messages (e.g. 10 messages)
+      S->>M: Summarize older turns (keep last 4)
+      M-->>S: Summary HumanMessage
+      S->>M: Summary + recent 4 + new prompt
+      M-->>U: Final Response (6 messages saved)
   ```
