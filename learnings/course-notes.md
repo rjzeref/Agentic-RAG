@@ -388,7 +388,7 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
   )
   result["structured_response"]
   ```
-  - **Verified Output:**
+  **Verified Output:**
 
     ```python
     {
@@ -405,3 +405,125 @@ uv add -r requirements.txt // We can use this Command to downlaod any Packages
         ],
     }
     ```
+
+### 3. Structured Output Schema Types Comparison (`2026-12-06`)
+
+  | Feature                | Pydantic `BaseModel`         | `TypedDict`                      | `dataclass`                       | JSON Schema (`dict`)            |
+  | :--------------------- | :--------------------------- | :------------------------------- | :-------------------------------- | :------------------------------ |
+  | **Return type**        | Pydantic object              | `dict`                           | Dataclass object                  | `dict`                          |
+  | **Access style**       | `res.title`                  | `res["title"]`                   | `res.title`                       | `res["title"]`                  |
+  | **Runtime validation** | **Yes**                      | No                               | No                                | Schema-enforced by model        |
+  | **Field descriptions** | `Field(description=...)`     | `Annotated[..., "..."]`          | `field(metadata=...)` / docstring | `"description": "..."`          |
+  | **Nested structures**  | Nested `BaseModel`           | Nested `TypedDict`               | Nested `dataclass`                | Nested `"object"` / `"array"`   |
+  | **Best for**           | Production apps & validation | LangGraph `State` & simple dicts | Lightweight Python objects        | Dynamic / external JSON schemas |
+
+---
+
+## 2026-12-06 — Middleware (`6-middleware.ipynb`)
+
+**Middleware** is an interceptor layer that wraps around an agent's execution loop (`create_agent(..., middleware=[...])`). It lets you inspect, modify, or control what happens **before and after** model calls or tool calls without changing your core agent logic.
+
+### Common Use Cases
+- **Human-in-the-Loop (HITL):** Pause before sensitive tool calls (e.g., deleting data, sending emails) for user approval.
+- **Context & History Management:** Automatically summarize or trim long message histories before hitting token limits.
+- **Guardrails & PII Redaction:** Mask sensitive data or block unsafe inputs/outputs.
+- **Retries & Fallbacks:** Retry failed calls or switch to a backup model on rate limits.
+- **Logging & Observability:** Track token usage, latency, and tool executions at every step.
+
+### Middleware Categories
+
+  | Middleware Category       | Examples                                                                                                                 | Description                                                                                                            |
+  | :------------------------ | :----------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------- |
+  | **Control & Limits**      | `HumanInTheLoopMiddleware`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`                                        | Pause for human approval on sensitive actions, or cap max model/tool calls to prevent infinite loops.                  |
+  | **Reliability & Routing** | `ModelRetryMiddleware`, `ToolRetryMiddleware`, `ModelFallbackMiddleware`, `ModelRouterMiddleware`, `ToolErrorMiddleware` | Automatically retry failed calls, fall back to backup models, route between models, and handle tool errors gracefully. |
+  | **Context & Memory**      | `SummarizationMiddleware`, `ContextEditingMiddleware`, `TodoListMiddleware`                                              | Summarize or trim long conversation histories to stay within token limits and manage task state.                       |
+  | **Safety & Guardrails**   | `PIIMiddleware`, `ModelRefusalMiddleware`                                                                                | Detect/redact sensitive PII (emails, keys) and handle model refusals or policy guardrails.                             |
+  | **Tooling & Execution**   | `LLMToolSelectorMiddleware`, `LLMToolEmulator`, `ShellToolMiddleware`, `FilesystemFileSearchMiddleware`                  | Dynamically select relevant tools, emulate tools during testing, or provide shell/file-search capabilities.            |
+  | **Custom Hooks**          | `@before_model`, `@after_model`, `@wrap_model_call`, `@wrap_tool_call`, `@dynamic_prompt`                                | Write custom Python logic to inspect, modify, or wrap agent, model, and tool execution.                                |
+
+```python
+from langchain.agents import create_agent
+
+agent = create_agent(
+    model="google_genai:gemini-3.5-flash-lite",
+    tools=[...],
+    middleware=[...],
+)
+```
+
+### Message-Based Summarization (`SummarizationMiddleware`)
+- Automatically summarizes older messages once a threshold (`trigger`) is reached while keeping the most recent messages (`keep`).
+- **Key imports & gotchas:**
+  - `InMemorySaver` is imported from `langgraph.checkpoint.memory` (not `langchain.checkpoint.memory`).
+  - `trigger` and `keep` are keyword arguments **inside** `SummarizationMiddleware(...)`.
+
+```python
+from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
+from langgraph.checkpoint.memory import InMemorySaver
+
+agent = create_agent(
+    model=model,
+    checkpointer=InMemorySaver(),
+    middleware=[
+        SummarizationMiddleware(
+            model=model,
+            trigger=("messages", 10),
+            keep=("messages", 4),
+        )
+    ],
+)
+```
+
+- **Testing `thread_id` & Watching Summarization Trigger:**
+
+  ```python
+  # Run with Thread ID to Give Context of the Specific User
+  config = {"configurable": {"thread_id": "test-1"}}
+
+  questions = [
+      "What is 7+8.5",
+      "What is Thermodynamics",
+      "How do we correctly Remove Splinter from hand In Detail ",
+  ]
+
+  for q in questions:
+      response = agent.invoke({"messages": [HumanMessage(content=q)]}, config)
+      print(f"Messages: {len(response['messages'])}")
+  ```
+
+- **Observed Behavior:**
+  - Before hitting the `10`-message threshold, `len(response['messages'])` grows (`8` → `10`).
+  - Once `trigger=("messages", 10)` is reached, `SummarizationMiddleware` compresses older messages into a single `HumanMessage` (`additional_kwargs={'lc_source': 'summarization'}`) and keeps the recent `4` messages (`keep=("messages", 4)`), dropping the total count down to `6`.
+
+- **Sample Output (when summarization triggers):**
+
+  ```text
+  Messages: 8
+  Messages: 10
+  Messages: 6
+  ```
+
+  ```python
+  # Sample response["messages"] after summarization triggers (6 messages total):
+  [
+      HumanMessage(
+          content=(
+              "Here is a summary of the conversation to date:\n\n"
+              "## SESSION INTENT\n"
+              "The user is asking a series of miscellaneous questions...\n\n"
+              "## SUMMARY\n"
+              "- Calculated 7 + 8.5 = 15.5.\n"
+              "- Calculated 67 / 98 ≈ 0.6837...\n\n"
+              "## ARTIFACTS\nNone\n\n"
+              "## NEXT STEPS\n- Answer the user's repeated question..."
+          ),
+          additional_kwargs={"lc_source": "summarization"},
+      ),
+      AIMessage(content=[{"type": "text", "text": "7 + 8.5 = 15.5", ...}]),
+      HumanMessage(content="What is Thermodynamics"),
+      AIMessage(content=[{"type": "text", "text": "**Thermodynamics** is a branch of physics...", ...}]),
+      HumanMessage(content="How do we correctly Remove Splinter from hand In Detail "),
+      AIMessage(content=[{"type": "text", "text": "Removing a splinter safely...", ...}]),
+  ]
+  ```
