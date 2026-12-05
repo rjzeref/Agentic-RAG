@@ -12,3 +12,5 @@ When the user asks to log course learnings:
 4. **Study-Ready Formatting:**
    - Keep the file clean, professional, and structured for studying (update the Table of Contents, use clear headings, tables, and concise callouts).
    - Always put one blank line before code blocks (` ``` `).
+5. **Diagrams for Explainability:**
+   - Whenever a concept or workflow benefits from a visual diagram (e.g., Mermaid flowchart or sequence diagram), ask the user if they want one added, and include it cleanly in `learnings/course-notes.md` (with one blank line before the code block).
