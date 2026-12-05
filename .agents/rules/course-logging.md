@@ -11,3 +11,4 @@ When the user asks to log course learnings:
    - Include the actual code snippets the user implemented in their notebooks (e.g., `1-langchain_intro.ipynb`, `2-model_integration.ipynb`, `3-tools_creation.ipynb`) rather than generic placeholders.
 4. **Study-Ready Formatting:**
    - Keep the file clean, professional, and structured for studying (update the Table of Contents, use clear headings, tables, and concise callouts).
+   - Always put one blank line before code blocks (` ``` `).
