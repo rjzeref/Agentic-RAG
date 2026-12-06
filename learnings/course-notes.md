@@ -575,3 +575,125 @@ agent = create_agent(
       S->>M: Summary + recent 4 + new prompt
       M-->>U: Final Response (6 messages saved)
   ```
+
+### Human-in-the-Loop Middleware (`HumanInTheLoopMiddleware`)
+- **What it is:** Pauses an agent's execution right before specified tools run, saves state via a checkpointer (`InMemorySaver` + `thread_id`), and waits for a human to **approve**, **edit**, or **reject** the tool call before resuming.
+- **Where it is used:** Irreversible database writes/deletes, sending emails/messages, financial/API side effects, and shell/file operations.
+
+  ```mermaid
+  sequenceDiagram
+      participant U as User (thread_id)
+      participant A as Agent + Checkpointer
+      participant H as HumanInTheLoopMiddleware
+      participant T as Tool (send_mail)
+
+      U->>A: agent.invoke(prompt, config)
+      A->>H: Intercepts send_mail call
+      H-->>U: Pause & wait for decision
+      U->>A: Command(resume={"decisions": [{"type": "approve" | "edit" | "reject"}]})
+      A->>T: Execute tool (if approved/edited)
+      T-->>U: Final Response
+  ```
+
+- **Setup (`read_mail` & `send_mail`):**
+
+  ```python
+  from langchain.agents import create_agent
+  from langchain.agents.middleware import HumanInTheLoopMiddleware
+  from langgraph.checkpoint.memory import InMemorySaver
+
+
+  def read_mail(email_id: str):
+      """Mock Function to Read an Email by its ID"""
+      return f"Email content for ID {email_id}"
+
+
+  def send_mail(recipient: str, subject: str, body: str):
+      """Mock function to Send an Email"""
+      return f"Email sent to {recipient} with Subject - '{subject}'"
+
+
+  agent = create_agent(
+      model=model,
+      tools=[read_mail, send_mail],
+      checkpointer=InMemorySaver(),
+      middleware=[
+          HumanInTheLoopMiddleware(
+              interrupt_on={
+                  "send_mail": {
+                      "allowed_decisions": ["approve", "edit", "reject"],
+                  },
+                  "read_mail": False,
+              }
+          ),
+      ],
+  )
+  ```
+
+- **Resuming with `approve` or `edit` (`Command`):**
+
+  ```python
+  from langgraph.types import Command
+
+  # Approve
+  agent.invoke(
+      Command(resume={"decisions": [{"type": "approve"}]}),
+      config=config,
+  )
+
+  # Edit arguments before execution
+  agent.invoke(
+      Command(
+          resume={
+              "decisions": [
+                  {
+                      "type": "edit",
+                      "edited_action": {
+                          "name": "send_mail",
+                          "args": {
+                              "recipient": "new_email@example.com",
+                              "subject": "Updated Subject",
+                              "body": "Updated body text",
+                          },
+                      },
+                  }
+              ]
+          }
+      ),
+      config=config,
+  )
+  ```
+
+- **Sample Output (Interrupt → Resume):**
+
+  ```python
+  # 1. Before approval (pauses with __interrupt__):
+  {
+      "__interrupt__": [
+          Interrupt(
+              value={
+                  "action_requests": [
+                      {
+                          "name": "send_mail",
+                          "args": {
+                              "recipient": "user@example.com",
+                              "subject": "Hello",
+                              "body": "...",
+                          },
+                      }
+                  ],
+                  "review_configs": [
+                      {
+                          "action_name": "send_mail",
+                          "allowed_decisions": ["approve", "edit", "reject"],
+                      }
+                  ],
+              }
+          )
+      ]
+  }
+
+  # 2. After Command(resume={"decisions": [{"type": "approve"}]}):
+  # ToolMessage: "Email sent to user@example.com with Subject - 'Hello'"
+  # AIMessage:   "I have sent the email to user@example.com."
+  ```
