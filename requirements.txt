@@ -6,3 +6,5 @@ python-dotenv
 langchain-google-genai
 ddgs
 langchain-tavily
+langgraph
+langsmith
