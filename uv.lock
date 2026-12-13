@@ -9,6 +9,12 @@ resolution-markers = [
     "python_full_version < '3.13'",
 ]
 
+[manifest]
+members = [
+    "agentic-rag",
+    "learnings",
+]
+
 [[package]]
 name = "agentic-rag"
 version = "0.1.0"
@@ -1342,6 +1348,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/2b/d8/40245421c1d6a35ff
 wheels = [
     { url = "https://files.pythonhosted.org/packages/98/a7/8f295721c5cd3c71854824ce4defc9108567150041da24f2aac66d894b3c/langsmith-0.16.4-py3-none-any.whl", hash = "sha256:71d46dde627457024d2ca6067555be650f6358424189c57a4af4f953e9025c00", size = 1049678, upload-time = "2026-12-01T18:49:00.047Z" },
 ]
+
+[[package]]
+name = "learnings"
+version = "0.1.0"
+source = { editable = "learnings" }
 
 [[package]]
 name = "lxml"
