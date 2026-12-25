@@ -8,6 +8,7 @@ A structured reference of LangGraph concepts, state graphs, nodes, edges, persis
 1. [2026-12-08 — Graph API & Basic Chatbot (`1-Basic_Chatbot.ipynb`)](#2026-12-08--graph-api--basic-chatbot-1-basic_chatbotipynb)
 2. [LangGraph Functional API (`@entrypoint` & `@task`)](#langgraph--functional-api-entrypoint--task)
 3. [2026-12-13 — Tools, ReAct Agent, Memory & Streaming](#2026-12-13--tools-react-agent-memory--streaming)
+4. [2026-12-25 — Human-in-the-Loop (HITL) (`Basic_Chatbot.ipynb`)](#2026-12-25--human-in-the-loop-hitl-basic_chatbotipynb)
 
 ---
 
@@ -422,3 +423,135 @@ for chunk, metadata in graph.stream(
 ):
     print(chunk.content, end="", flush=True)
 ```
+
+---
+
+## 2026-12-25 — Human-in-the-Loop (HITL) (`Basic_Chatbot.ipynb`)
+
+**Human-in-the-Loop** lets a graph **pause execution** inside a node/tool using `interrupt(...)`, save state with a checkpointer (`MemorySaver` / `InMemorySaver` + `thread_id`), and **resume** from the exact same point using `Command(resume=...)`.
+
+### 1. Visual Flow
+
+```mermaid
+flowchart TD
+    S(["START"]) --> N1["chatbot\n(Calls LLM)"]
+    N1 --> N2["human_assistance\n(interrupt)"]
+    N2 -.->|"Pause"| H["Human Input\n(resume)"]
+    H -.->|"Command(resume)"| N2
+    N2 --> N1
+```
+
+### 2. Implementation (Cells 39–41 of `Basic_Chatbot.ipynb`)
+
+```python
+from langgraph.types import Command, interrupt
+from langchain_core.tools import tool
+
+
+class State(TypedDict):
+    messages: Annotated[list, add_messages]
+
+
+graph_builder = StateGraph(State)
+
+
+@tool
+def human_assistance(query: str) -> str:
+    """Request assistance from a human expert.
+    Call this whenever the user asks for human assistance or expert guidance."""
+    human_response = interrupt({"query": query})
+    return human_response["data"]
+
+
+tool = TavilySearch(max_results=2)
+tools = [tool, human_assistance]
+
+model = model.bind_tools(tools)
+
+
+def chatbot(state: State):
+    message = model.invoke(state["messages"])
+    return {"messages": [message]}
+
+
+graph_builder.add_node("chatbot", chatbot)
+graph_builder.add_node("tools", ToolNode(tools=tools))
+graph_builder.add_conditional_edges("chatbot", tools_condition)
+graph_builder.add_edge("tools", "chatbot")
+graph_builder.add_edge(START, "chatbot")
+
+graph = graph_builder.compile(checkpointer=memory)
+```
+
+Triggering the interrupt (Cell 40):
+
+```python
+input_1 = "I need some info and assistance on Spiderman 616 . Please call the human_assistance tool. "
+config = {"configurable": {"thread_id": "5"}}
+
+events = graph.stream(
+    {"messages": input_1},
+    config,
+    stream_mode="values",
+)
+
+for event in events:
+    if "messages" in event:
+        event["messages"][-1].pretty_print()
+```
+
+Observed pause output:
+
+```text
+================================ Human Message =================================
+
+I need some info and assistance on Spiderman 616 . Please call the human_assistance tool.
+================================== Ai Message ==================================
+Tool Calls:
+  human_assistance (fc_39889896-b248-4cec-83cb-143000da3f77)
+ Call ID: fc_39889896-b248-4cec-83cb-143000da3f77
+  Args:
+    query: Spiderman 616 assistance
+```
+
+Resuming with `Command(resume=...)` (Cell 41):
+
+```python
+input_2 = (
+    "Explain the diff btn Spidermans ",
+    "Explain Jean Grey and MJ and Gewn Stacy relationship ",
+)
+
+human_response = Command(resume={"data": input_2})
+
+events = graph.stream(
+    human_response,
+    config,
+    stream_mode="values",
+)
+
+for event in events:
+    if "messages" in event:
+        event["messages"][-1].pretty_print()
+```
+
+Observed resumed output (excerpt):
+
+```text
+================================== Ai Message ==================================
+
+**Human-Assistance Summary**
+
+Below is a concise overview that answers the two key points requested by the human-assistant tool:
+
+## 1. Differences Between the Various Spider-Man Versions
+...
+```
+
+### 3. Troubleshooting & Key Takeaways
+
+| Issue / Error | Cause | Fix |
+| :--- | :--- | :--- |
+| `TypeError: 'TavilySearch' object is not callable` | Earlier cell assigned `tool = TavilySearch(...)`, shadowing the `@tool` decorator. | Rename the Tavily variable (e.g., `search_tool`) and re-import `from langchain_core.tools import tool`. |
+| `NotImplementedError: Unsupported message type: <class 'method'>` | Passed Python's built-in `input` instead of `input_1` to `graph.stream({"messages": input}, ...)`. | Pass `input_1` (the string variable). |
+| `Command(resume=...)` repeated the same `Ai Message` | The LLM answered directly or called `tavily_search` instead of `human_assistance`, so no `interrupt(...)` was active. | Use a clearer docstring and/or a `SystemMessage` inside `chatbot` telling the model when to call `human_assistance`, and test on a fresh `thread_id`. |
