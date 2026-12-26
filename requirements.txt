@@ -10,3 +10,15 @@ langgraph
 langsmith
 langchain-mcp-adapters
 mcp
+langchain-community
+pypdf
+pymupdf
+langchain_text_splitters
+tqdm
+sentence_transformers
+chromadb
+rank-bm25
+langchain_docling
+python-docx
+docling-slim[format-docx]
+pylatexenc 

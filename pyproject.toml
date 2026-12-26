@@ -8,19 +8,31 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "chromadb>=1.5.9",
     "ddgs>=9.16.1",
+    "docling-slim[format-docx]>=2.159.2",
+    "docx>=0.2.4",
     "ipykernel>=7.4.0",
     "langchain>=1.5.2",
     "langchain-community>=0.4.2",
+    "langchain-docling>=3.0.0",
     "langchain-google-genai>=4.5.4",
     "langchain-groq>=1.2.1",
     "langchain-mcp-adapters>=0.3.2",
     "langchain-openai>=1.8.5",
     "langchain-tavily>=0.2.18",
+    "langchain-text-splitters>=1.2.0",
     "langgraph>=1.2.25",
     "langsmith>=0.16.4",
     "mcp>=1.30.0",
+    "pylatexenc>=2.11",
+    "pymupdf>=2.3",
+    "pypdf>=7.4.2",
+    "python-docx>=1.2.0",
     "python-dotenv>=1.2.4",
+    "rank-bm25>=0.2.2",
+    "sentence-transformers>=6.3.0",
+    "tqdm>=4.70.2",
 ]
 
 [project.scripts]
@@ -29,3 +41,6 @@ agentic-rag = "agentic_rag:main"
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+package = false
