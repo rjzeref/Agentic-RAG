@@ -12,6 +12,7 @@ A structured reference covering Retrieval-Augmented Generation (RAG), indexing, 
 5. [Load Docs (Data Ingestion with Document Structure)](#load-docs-data-ingestion-with-document-structure)
 6. [Chunking (Text Splitting)](#chunking-text-splitting)
 7. [2026-12-27 — End-to-End Hybrid RAG Implementation (`rag.ipynb`)](#2026-12-27--end-to-end-hybrid-rag-implementation-ragipynb)
+8. [Adding Citations (Page & Line Numbers)](#adding-citations-page--line-numbers)
 
 ---
 
@@ -525,3 +526,115 @@ From 2019 to 2023, Alaska's glaciers had a mass balance loss of approximately �
 | ChromaDB `1 - distance` not true cosine | Default metric is Squared L2 (`"l2"`). | Set `metadata={"hnsw:space": "cosine"}` on collection creation. |
 | `UnicodeDecodeError` loading `.docx` with `TextLoader` | `.docx` is a binary ZIP archive. | Use `DoclingLoader` (with `python-docx` + `pylatexenc`). |
 | `NameError: name 'UnicodeToLatexEncoder' is not defined` | `.docx` contains math equations (`oMath`). | Run `uv add pylatexenc` and restart kernel. |
+
+---
+
+## Adding Citations (Page & Line Numbers)
+
+To get **page number + line number** citations from the pipeline in `src/RAG/rag.ipynb`, address three gaps:
+
+1. **Ingestion:** `.docx` files do not store real page numbers — `DoclingLoader` leaves `'prov': []` because DOCX is flow-based (pages depend on Word/LibreOffice rendering).
+2. **Chunking + ChromaDB:** `RecursiveCharacterTextSplitter` does not record `line_start` / `line_end`, and ChromaDB only accepts primitive metadata values (`str`, `int`, `float`, `bool`) — not Docling's nested `dl_meta` dict.
+3. **Prompting:** Cell 12 passes only `d["content"]` into `context`, so the LLM never sees the metadata to cite it.
+
+### Page Numbers by File Type
+
+| File Type | Loader / Approach | Page Numbers? | Notes |
+| :--- | :--- | :--- | :--- |
+| **`.pdf`** | `PyMuPDFLoader` (`pymupdf`) or `DoclingLoader` | Yes | `metadata["page"]` (0-indexed, add `+1`) or `dl_meta["doc_items"][0]["prov"][0]["page_no"]`. |
+| **`.docx`** | Convert `.docx` → `.pdf` (LibreOffice headless), then load PDF | Yes (after conversion) | `soffice --headless --convert-to pdf file.docx` gives true rendered page numbers. |
+| **`.docx`** *(no LibreOffice)* | `DoclingLoader` | No (`prov: []`) | Cite `heading` (`dl_meta["headings"]`) + paragraph/line instead. |
+| **`.txt`** | `TextLoader` | No | Record `page=-1` (or omit) and cite line numbers within the file. |
+
+### 1. Compute `line_start` / `line_end` While Chunking & Flatten Metadata
+
+Enable `add_start_index=True` in `RecursiveCharacterTextSplitter` to get each chunk's character offset within its source `Document`, then map it to line numbers.
+
+Reference pattern (not yet executed in `rag.ipynb`):
+
+```python
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=1000,
+    chunk_overlap=200,
+    add_start_index=True,
+    separators=["\n\n", "\n", " ", ""],
+)
+
+
+def split_with_citations(documents):
+    """Split documents while recording page, heading, and line_start/line_end metadata."""
+    chunks = []
+    for doc in documents:
+        source_text = doc.page_content
+        page = doc.metadata.get("page")
+        page_num = (page + 1) if isinstance(page, int) else -1
+
+        heading = ""
+        dl_meta = doc.metadata.get("dl_meta") or {}
+        if dl_meta.get("headings"):
+            heading = dl_meta["headings"][-1]
+
+        for chunk in text_splitter.split_documents([doc]):
+            start = chunk.metadata.get("start_index", 0)
+            end = start + len(chunk.page_content)
+            line_start = source_text[:start].count("\n") + 1
+            line_end = source_text[:end].count("\n") + 1
+
+            # Keep only ChromaDB-safe primitive types
+            chunk.metadata = {
+                "source_file": str(doc.metadata.get("source_file", "")),
+                "file_type": str(doc.metadata.get("file_type", "")),
+                "page": page_num,
+                "line_start": line_start,
+                "line_end": line_end,
+                "heading": heading,
+            }
+            chunks.append(chunk)
+    return chunks
+```
+
+> **Note:** For `.pdf`, line numbers are **within that page** (matching `page_num`). For `.txt`, they are **within the file**. After changing metadata fields, recreate/clear the ChromaDB collection so older chunks without citation metadata don't mix in.
+
+### 2. Inject Citation Headers Into Context & Prompt
+
+Reference pattern (not yet executed in `rag.ipynb`):
+
+```python
+from langchain_core.prompts import ChatPromptTemplate
+
+
+def format_context(docs):
+    """Attach source file, page, line range, and section headers to each chunk."""
+    parts = []
+    for i, d in enumerate(docs, start=1):
+        m = d["metadata"]
+        loc = f"Page {m['page']}, " if m.get("page", -1) > 0 else ""
+        loc += f"Lines {m.get('line_start')}-{m.get('line_end')}"
+        if m.get("heading"):
+            loc += f" | Section: {m['heading']}"
+        parts.append(f"[{i}] {m.get('source_file')} ({loc})\n{d['content']}")
+    return "\n\n---\n\n".join(parts)
+
+
+prompt = ChatPromptTemplate.from_messages([
+    (
+        "system",
+        "You are a helpful AI assistant. Answer ONLY using the provided context. "
+        "For every claim, include an inline citation using the exact source file, "
+        "page number, and line numbers from the chunk header (e.g., [file.pdf, Page 3, Lines 12-18]). "
+        "If the context doesn't contain enough information, say so.\n\n"
+        "Context:\n{context}",
+    ),
+    ("human", "{question}"),
+])
+
+context = format_context(top_docs)
+```
+
+### 3. Tip for Exact Single-Line Citations
+
+- With the chunk header above, the LLM cites the **chunk's** line range (e.g., `Lines 12-28`).
+- To pinpoint an exact line (e.g., `Line 15`), prefix each line inside `format_context` with `[L12] ...`, `[L13] ...` starting from `m["line_start"]`, and instruct the model to cite the exact `[Lxx]` tag(s) it used.
+- Return the raw `top_docs` metadata alongside `response.content` so your UI always shows verified citations even if the LLM misquotes one.
